@@ -65,6 +65,7 @@
           <div class="search-wrap">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
             <input id="note-search" type="search" aria-label="搜索便签" placeholder="搜索便签…" autocomplete="off" />
+            <button type="button" class="search-clear" hidden aria-label="清除搜索" title="清除搜索"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
           </div>
         </div>
         <div class="command-actions">
@@ -76,13 +77,16 @@
       </div>
     </section>
       <section class="list-head">
-        <span id="note-count">共 0 条</span>
+        <span id="note-count" aria-live="polite" aria-atomic="true">共 0 条</span>
       </section>
       <section id="note-list" class="entry-list"></section>
       <section id="note-empty" class="empty hidden">
+      <div class="empty-default">
         <p>还没有便签</p>
         <p class="sub">点「新建便签」手动记录，或用手机快捷方式 / 分享 / 桌面快捷键一键收集剪贴板文字</p>
-      </section>
+      </div>
+      <div class="empty-filtered"><p>未找到匹配结果</p><p class="sub">尝试缩短搜索词、清除搜索或调整筛选条件。</p></div>
+    </section>
     </section>
 
     <!-- 文件仓页（v4.4.0：四通道收文件 + 独立搜索 + 文档预览） -->
@@ -94,6 +98,7 @@
           <div class="search-wrap">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
             <input id="file-search" type="search" aria-label="搜索文件" placeholder="搜索文件…" autocomplete="off" />
+            <button type="button" class="search-clear" hidden aria-label="清除搜索" title="清除搜索"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
           </div>
         </div>
         <div class="command-actions">
@@ -119,13 +124,16 @@
       <label id="file-drop-zone" class="file-drop file-drop-zone" for="file-input-multi" title="拖拽文件到此处导入">拖拽文件到此处（或点击选择）<input type="file" id="file-input-multi" multiple hidden /></label>
     </section>
       <section class="list-head">
-        <span id="file-count">共 0 个</span>
+        <span id="file-count" aria-live="polite" aria-atomic="true">共 0 个</span>
       </section>
       <section id="file-list" class="entry-list"></section>
       <section id="file-empty" class="empty hidden">
+      <div class="empty-default">
         <p>文件仓还是空的</p>
         <p class="sub">微信/QQ 长按文件分享给密码本、文件「用其他应用打开」选密码本，或在应用内点「导入文件」；文件加密存储在本机，绝不联网上传</p>
-      </section>
+      </div>
+      <div class="empty-filtered"><p>未找到匹配结果</p><p class="sub">尝试缩短搜索词、清除搜索或调整筛选条件。</p></div>
+    </section>
     </section>
 
     <!-- 密码页（现有交互零改动） -->
@@ -230,6 +238,7 @@
         <div class="search-wrap">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
           <input id="search" type="search" aria-label="搜索密码" placeholder="搜索密码…" autocomplete="off" />
+            <button type="button" class="search-clear" hidden aria-label="清除搜索" title="清除搜索"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         </div>
       </div>
         <div class="command-actions">
@@ -302,13 +311,16 @@
     </section>
 
     <section class="list-head">
-      <span id="count">共 0 条</span>
+      <span id="count" aria-live="polite" aria-atomic="true">共 0 条</span>
     </section>
 
     <section id="entry-list" class="entry-list"></section>
     <section id="empty-state" class="empty hidden">
+      <div class="empty-default">
       <p>还没有密码记录</p>
       <p class="sub">新建第一条记录，或在更多工具中导入已有密码</p>
+    </div>
+      <div class="empty-filtered"><p>未找到匹配结果</p><p class="sub">尝试缩短搜索词、清除搜索或调整筛选条件。</p></div>
     </section>
     </div><!-- /view-pass -->
   </main>

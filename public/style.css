@@ -1445,3 +1445,18 @@ html[data-shell] .modal-page > .modal > .modal-foot { margin-top: 0; }
 .record-detail p { color: var(--muted); }
 .record-detail .record-note { white-space: pre-wrap; }
 html.dark :is(.import-tabs, .command-options) .btn.active { color: var(--primary-strong); background: var(--primary-soft); }
+
+/* Search controls: explicit reset on desktop and touch, with distinct filtered-empty state. */
+.search-wrap { min-width: 0; }
+.search-wrap input { min-width: 0; }
+.search-clear {
+  flex: none; display: grid; place-items: center; width: 34px; height: 34px;
+  color: var(--muted); border: 1px solid transparent; border-radius: 7px;
+  background: transparent; cursor: pointer; padding: 0;
+}
+.search-clear:hover { color: var(--text); border-color: var(--line); background: var(--card); }
+.search-clear[hidden] { display: none; }
+html[data-shell="touch"] .search-clear { width: 44px; height: 44px; }
+.empty .empty-filtered { display: none; }
+.empty.filtered-empty .empty-default { display: none; }
+.empty.filtered-empty .empty-filtered { display: block; }

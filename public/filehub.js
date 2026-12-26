@@ -174,6 +174,8 @@
       for (var j = 0; j < arr.length && terms.length; j++) {
         var f = arr[j];
         if (seen[f.id]) continue;
+          // Content matches must also honor the parsed category/favorite filters.
+          if (!PassSearch.scoreEntry(fileToEntry(f), [], pq.filters)) continue;
         var ft = String(f.ftext || '').toLowerCase();
         if (!ft) continue;
         var all = true;

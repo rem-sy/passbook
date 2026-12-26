@@ -4,9 +4,15 @@ const require = createRequire(import.meta.url);
 require('../public/agent-core.js');
 const AgentCore = globalThis.AgentCore;
 
-const BASE = 'https://api.afsmc.cn/v1';
-const KEY = 'sk-KtSiq2qwTHzMUqsUjI8FwI9KuVgAuQqIcWvsfw24dtq2xCVC';
-const MODEL = 'deepseek-v4-flash';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+const enabled = process.env.PASSBOOK_RUN_LIVE_TEST === '1';
+test('optional live channel integration', { skip: !enabled }, async () => {
+const BASE = process.env.PASSBOOK_TEST_BASE_URL;
+const KEY = process.env.PASSBOOK_TEST_API_KEY;
+const MODEL = process.env.PASSBOOK_TEST_MODEL;
+assert.ok(BASE && KEY && MODEL, 'Configure PASSBOOK_TEST_BASE_URL, PASSBOOK_TEST_API_KEY and PASSBOOK_TEST_MODEL before running the live test.');
 
 // 1) 纯连通性
 const r1 = await fetch(BASE + '/chat/completions', {
@@ -15,7 +21,7 @@ const r1 = await fetch(BASE + '/chat/completions', {
   body: JSON.stringify({ model: MODEL, messages: [{ role: 'user', content: '只回复两个字：在线' }] }),
 });
 console.log('连通性:', r1.status);
-if (!r1.ok) { console.log(await r1.text()); process.exit(1); }
+assert.ok(r1.ok, 'Live channel HTTP '+r1.status);
 const j1 = await r1.json();
 console.log('模型回复:', j1.choices?.[0]?.message?.content?.trim());
 
@@ -59,4 +65,6 @@ reply = await AgentCore.chat({
 });
 console.log('生成密码回复:', reply.trim());
 console.log('工具事件序列:', events.join(','));
+assert.equal(db.length, 1, 'The synthetic entry should be created exactly once.');
 console.log(db.length === 1 ? '全链路 PASS' : '落库数量异常');
+});

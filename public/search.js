@@ -23,9 +23,9 @@
     var raw = String(q == null ? '' : q).trim();
     if (!raw) return { terms: [], filters: filters, unknown: [] };
     // 按空白切词（保留引号内整体："分类:工作 生活"）
-    var parts = raw.match(/"[^"]*"|\S+/g) || [];
+    var parts = raw.match(/(?:[^\s"]|"[^"]*")+/g) || [];
     for (var i = 0; i < parts.length; i++) {
-      var p = parts[i].replace(/^"|"$/g, '');
+      var p = parts[i].replace(/"/g, '');
       if (!p) continue;
       var m = FILTER_RE.exec(p);
       if (m) { filters.category = m[1].toLowerCase(); continue; }
@@ -33,7 +33,7 @@
       if (NO_TOTP_RE.test(p)) { filters.hasTotp = false; continue; }
       if (HAS_FAV_RE.test(p)) { filters.hasFav = true; continue; }
       if (NO_FAV_RE.test(p)) { filters.hasFav = false; continue; }
-      if (p.indexOf(':') > 0 && /^[a-z\u4e00-\u9fa5]+:.+$/i.test(p)) { unknown.push(p); continue; }
+      if (p.indexOf(':') > 0 && /^[a-z\u4e00-\u9fa5]+:.+$/i.test(p) && !/^[a-z][a-z0-9+.-]*:\/\//i.test(p)) { unknown.push(p); continue; }
       terms.push(p.toLowerCase());
     }
     return { terms: terms, filters: filters, unknown: unknown };
@@ -210,7 +210,7 @@
    * category 列存逗号分隔多值（如 "个人,工作"）；旧单值天然兼容。 */
   /** 拆分分类串 → 去空格、去空、去重（保序）数组；catSplit('工作, 个人,,工作') → ['工作','个人'] */
   function catSplit(s) {
-    var out = [], seen = {};
+    var out = [], seen = Object.create(null);
     var arr = String(s == null ? '' : s).split(/[,，]/);
     for (var i = 0; i < arr.length; i++) {
       var t = arr[i].trim();
@@ -240,7 +240,7 @@
   function catApply(oldStr, cats, op) {
     var cur = catSplit(oldStr);
     var delta = catSplit(Array.isArray(cats) ? cats.join(',') : cats);
-    var set = {}, out = [];
+    var set = Object.create(null), out = [];
     var src = op === 'remove' ? cur.filter(function (c) { return delta.map(function (d) { return d; }).indexOf(c) < 0; }) : cur.concat(delta);
     for (var i = 0; i < src.length; i++) {
       if (set[src[i]]) continue;

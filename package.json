@@ -12,7 +12,8 @@
     "start:lan": "node --disable-warning=ExperimentalWarning server.mjs --lan",
     "icons": "node scripts/make-icons.mjs",
     "fetch:sqljs": "node scripts/download-sqljs.mjs",
-    "test": "node --disable-warning=ExperimentalWarning --test test/"
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.mjs\"",
+    "test:live": "node --disable-warning=ExperimentalWarning --test test/channel-live.test.mjs"
   },
   "license": "MIT",
   "dependencies": {

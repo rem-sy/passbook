@@ -14,7 +14,7 @@
 - HEAD = tag **v4.9.0**（自动更新：桌面 tauri-plugin-updater 全自动 + Android 应用内下载 APK + 每版发 GitHub Release）；对外里程碑 Release 停在 v4.1.0
 - 版本演进：v4.3 随手记 → v4.4 文件仓 → v4.5 内容检索 → v4.6 跨类型分类 → v4.7 保险箱一体化 → v4.8 AI 全库化（18 工具+确认删除）→ v4.8.1 UI 对齐应用图标 → v4.9.0 自动更新
 - 测试：21 套单测 + channel-live；e2e：e2e-import（加密 .db）、e2e-zip（zip+异密钥迁移）、e2e-updater（手动：桌面更新真链路）
-- 自动更新关键物：minisign 密钥在 `D:\hobby\产物\密码本\signing\`（密码 passbook2024，绝不入库/丢失即断更）；token 在 `%TEMP%\gh-token.txt`；私有仓下载只能走 assets API（见 DEVELOPGUIDE §8 v4.9.0 新坑）；仓库拟转 public（转前审计 git 历史）
+- 自动更新关键物：minisign 密钥在 `D:\hobby\产物\密码本\signing\`（密码 [local signing passphrase omitted]，绝不入库/丢失即断更）；token 在 `%TEMP%\gh-token.txt`；私有仓下载只能走 assets API（见 DEVELOPGUIDE §8 v4.9.0 新坑）；仓库拟转 public（转前审计 git 历史）
 - 惯例脏文件：RustWebView.kt（带补丁的正确状态）/ tauri.settings.gradle；Cargo.lock 随版本提交；docs/archive 已 gitignore 不入库
 - 下一版：v4.7~v4.9 均待用户真机验收（清单见 ROADMAP）；仓库转 public 后让用户复测免 token 更新链路
 

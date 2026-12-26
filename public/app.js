@@ -1294,22 +1294,27 @@ async function hydrateFavicons(mode = 'cache-only') {
 }
 
 /* ---------------- 列表渲染 ---------------- */
+let listRefreshSeq = 0;
 async function refreshList() {
+  const seq = ++listRefreshSeq;
+  const query = state.q;
   try {
     // 强搜索管线（v2.1.0）：解析操作符与多词；
     // 单词无操作符 → 服务端 LIKE 粗筛后客户端打分高亮；
     // 多词/操作符 → 拉当前分类全量，客户端过滤排序
-    const pq = (window.PassSearch || { parseQuery: (q) => ({ terms: q ? [q.toLowerCase()] : [], filters: {}, unknown: [] }) }).parseQuery(state.q);
+    const pq = (window.PassSearch || { parseQuery: (q) => ({ terms: q ? [q.toLowerCase()] : [], filters: {}, unknown: [] }) }).parseQuery(query);
     const advanced = pq.terms.length > 1 || Object.keys(pq.filters).length > 0 || (pq.unknown && pq.unknown.length);
-    const serverQ = advanced ? '' : (pq.terms[0] || '');
+    // Local SQLite LIKE cannot implement subsequence matching; search local records in memory.
+    const serverQ = currentMode === 'local' || advanced ? '' : (pq.terms[0] || '');
     // v3.4.0：分类筛选改在客户端做（catSplit 集合包含）——本地库多分类条目
     // 不再依赖 SQL 侧过滤，远程模式的旧服务端精确匹配也不再漏多分类条目
     const { items, total } = await store.list({ q: serverQ, category: '', sort: serverSortKey(), favOnly: state.favOnly });
+    if (seq !== listRefreshSeq || query !== state.q) return;
     state.total = total;
 
     let shown = items, hitsMap = null;
     if (advanced || pq.terms.length === 1) {
-      const res = window.PassSearch ? PassSearch.searchEntries(items, state.q) : null;
+      const res = window.PassSearch ? PassSearch.searchEntries(items, query) : null;
       if (res) {
         shown = res.map((r) => r.entry);
         hitsMap = {};
@@ -1336,14 +1341,14 @@ async function refreshList() {
     renderEntries(shown, hitsMap);
     const filtered = (state.q || (state.filterCats && state.filterCats.length) || state.category) && shown.length !== total ? `${shown.length}/` : '';
     $('#count').textContent = `共 ${filtered}${total} 条`;
-    $('#empty-state').classList.toggle('hidden', shown.length > 0);
+    setSearchEmpty($('#empty-state'), shown.length, !!(query || state.category || state.favOnly || state.filterCats?.length));
     // 附件计数徽标（v2.4.0，失败静默——旧服务端无该接口）
     refreshAttachCounts().then(() => {
-      if (!_attachCounts || !Object.keys(_attachCounts).length) return;
+      if (seq !== listRefreshSeq || query !== state.q || !_attachCounts || !Object.keys(_attachCounts).length) return;
       renderEntries(shown, hitsMap);
     }).catch(() => {});
   } catch (e) {
-    toast(e.message, true);
+    if (seq === listRefreshSeq && query === state.q) toast(e.message, true);
   }
 }
 
@@ -4209,10 +4214,39 @@ function unlockVaultUi() {
 }
 
 /* ---------------- 搜索 / 排序 ---------------- */
-$('#search').addEventListener('input', debounce((e) => {
-  state.q = e.target.value.trim();
-  refreshList();
-}, 200));
+function bindVaultSearch(id, key, refresh) {
+  const input = $(id);
+  const clear = input?.parentElement.querySelector('.search-clear');
+  if (!input || !clear) return;
+  const delayed = debounce(refresh, 200);
+  const update = () => {
+    clear.hidden = !input.value;
+    state[key] = input.value.trim();
+    if (key === 'q') ++listRefreshSeq;
+    delayed();
+  };
+  input.addEventListener('input', update);
+  const reset = () => {
+    input.value = '';
+    update();
+    input.focus();
+  };
+  clear.addEventListener('click', reset);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !e.isComposing && input.value) {
+      e.preventDefault();
+      e.stopPropagation();
+      reset();
+    }
+  });
+  clear.hidden = !input.value;
+}
+function setSearchEmpty(el, count, filtered) {
+  if (!el) return;
+  el.classList.toggle('hidden', count > 0);
+  el.classList.toggle('filtered-empty', !!filtered);
+}
+bindVaultSearch('#search', 'q', refreshList);
 // v3.4.2 规格修正：旧排序下拉（#sort）已删除，排序唯一入口=新排序面板。
 // 服务端拉取键由 sortKey 派生（category/totp 无对应服务端键，回落 updated）
 (function deriveSort() {
@@ -5461,13 +5495,13 @@ async function refreshNotesList() {
     shown = shown.filter((n) => PassFiles.tagsSplit(n.tags).some((t) => t.toLowerCase() === k));
   }
   if (state.noteQ && window.PassNotes && window.PassSearch) {
-    const res = PassNotes.searchNotes(notes, state.noteQ, PassSearch);
+    const res = PassNotes.searchNotes(shown, state.noteQ, PassSearch);
     if (res) shown = res.map((r) => r.note);
   }
   listEl.innerHTML = shown.map(renderNoteCard).join('');
   const catPre = state.category ? `「${state.category}」` : '';
   countEl.textContent = state.noteQ ? `${shown.length}/${notes.length} 条` : `${catPre}共 ${shown.length} 条`;
-  emptyEl.classList.toggle('hidden', shown.length > 0);
+  setSearchEmpty(emptyEl, shown.length, !!(state.noteQ || state.category));
 }
 
 function renderNoteCard(n) {
@@ -5795,10 +5829,7 @@ document.querySelectorAll('#view-tabs .view-tab').forEach((b) => {
 });
 $('#btn-note-add')?.addEventListener('click', () => openNoteModal(null));
 // v4.3.1：便签页独立搜索框（顶栏搜索只管密码页，互不干扰）
-$('#note-search')?.addEventListener('input', debounce((e) => {
-  state.noteQ = e.target.value.trim();
-  refreshNotesList();
-}, 200));
+bindVaultSearch('#note-search', 'noteQ', refreshNotesList);
 $('#note-list')?.addEventListener('click', async (e) => {
   const card = e.target.closest('.note-card');
   const id = Number(card?.dataset.id);
@@ -6018,10 +6049,10 @@ async function refreshFilesList() {
   }
   let contentInfo = {}; // v4.5.0：id → { contentHit, snippet }（内容命中徽标与片段）
   if (state.fileQ && window.PassFiles && window.PassSearch) {
-    const res = PassFiles.searchFiles(files, state.fileQ, PassSearch);
+    const res = PassFiles.searchFiles(shown, state.fileQ, PassSearch);
     if (res) {
       shown = res.map((r) => r.file);
-      const terms = state.fileQ.split(/\s+/).filter(Boolean);
+      const terms = PassSearch.parseQuery(state.fileQ).terms;
       for (const r of res) {
         if (r.contentHit || (r.file.ftext && terms.length)) {
           const sn = PassFiles.snippetOf(r.file.ftext || '', terms);
@@ -6033,7 +6064,7 @@ async function refreshFilesList() {
   listEl.innerHTML = shown.map((f) => renderFileCard(f, contentInfo[f.id])).join('');
   const catPre = state.category ? `「${state.category}」` : '';
   countEl.textContent = state.fileQ ? `${shown.length}/${files.length} 个` : `${catPre}共 ${shown.length} 个`;
-  emptyEl.classList.toggle('hidden', shown.length > 0);
+  setSearchEmpty(emptyEl, shown.length, !!(state.fileQ || state.category));
 }
 
 /** 文件详情（照 openNoteDetail 模式：元数据+备注+预览/系统打开/编辑/删除） */
@@ -6534,10 +6565,7 @@ async function consumePendingFiles() {
 
 /* ---------- 文件仓页事件绑定 ---------- */
 $('#btn-files-import')?.addEventListener('click', filesImportClick);
-$('#file-search')?.addEventListener('input', debounce((e) => {
-  state.fileQ = e.target.value.trim();
-  refreshFilesList();
-}, 200));
+bindVaultSearch('#file-search', 'fileQ', refreshFilesList);
 $('#file-list')?.addEventListener('click', (e) => {
   const card = e.target.closest('.file-card');
   const id = Number(card?.dataset.id);
