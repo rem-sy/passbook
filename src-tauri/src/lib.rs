@@ -1309,6 +1309,53 @@ async fn update_download_install(_state: tauri::State<'_, PendingUpdate>) -> Res
     Err("桌面版才支持自动安装更新".into())
 }
 
+const APK_RELEASE_BASE: &str = "https://github.com/rem-sy/passbook/releases/download/";
+
+fn release_apk_name(tag: &str) -> Option<String> {
+    let version = tag.strip_prefix('v')?;
+    let mut parts = version.split('.');
+    for _ in 0..3 {
+        let part = parts.next()?;
+        if part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+    }
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(format!("Passbook-Android-{version}-arm64.apk"))
+}
+
+fn versioned_apk_asset(url: &str) -> Option<&str> {
+    let (tag, name) = url.strip_prefix(APK_RELEASE_BASE)?.split_once('/')?;
+    (name == release_apk_name(tag)?).then_some(name)
+}
+
+#[cfg(test)]
+mod apk_asset_tests {
+    use super::{versioned_apk_asset, APK_RELEASE_BASE};
+
+    #[test]
+    fn binds_apk_to_the_release_version_and_repository() {
+        let file = "Passbook-Android-4.13.4-arm64.apk";
+        let url = format!("{APK_RELEASE_BASE}v4.13.4/{file}");
+        assert_eq!(versioned_apk_asset(&url), Some(file));
+        assert_eq!(versioned_apk_asset(&url.replace("v4.13.4/", "v4.13.2/")), None);
+        assert_eq!(versioned_apk_asset(&url.replace("rem-sy/", "another-owner/")), None);
+    }
+
+    #[test]
+    fn rejects_unversioned_prerelease_and_preset_apks() {
+        for path in [
+            "latest/Passbook-Android-4.13.4-arm64.apk",
+            "v4.13.4-beta/Passbook-Android-4.13.4-arm64.apk",
+            "v4.13.4/Passbook-Android-4.13.4-arm64-preset.apk",
+        ] {
+            assert_eq!(versioned_apk_asset(&format!("{APK_RELEASE_BASE}{path}")), None);
+        }
+    }
+}
+
 /// 双平台：GitHub API 查最新 Release（Android 主用；404 = 仓库无 Release）
 #[tauri::command]
 async fn update_query_latest(
@@ -1328,9 +1375,11 @@ async fn update_query_latest(
         if let Some(assets) = v["assets"].as_array() {
             for a in assets {
                 let n = a["name"].as_str().unwrap_or_default();
-                // 正式 APK（排除预置版）；预置版绝不上传 Release，双保险
-                if n.starts_with("Passbook-Android-") && n.ends_with("-arm64.apk") && !n.contains("preset") {
-                    apk_url = a["browser_download_url"].as_str().map(String::from);
+                let url = a["browser_download_url"].as_str().unwrap_or_default();
+                if release_apk_name(&tag).as_deref() == Some(n)
+                    && url.strip_prefix(APK_RELEASE_BASE).and_then(|path| path.split_once('/')) == Some((&tag[..], n))
+                {
+                    apk_url = Some(url.to_string());
                     apk_size = a["size"].as_u64().unwrap_or(0);
                     break;
                 }
@@ -1358,7 +1407,7 @@ async fn update_query_latest(
     }
 }
 
-/// 双平台：流式下载 APK 到 <cache>/filehub_tmp/passbook-update.apk（FileProvider 覆盖路径），
+/// 双平台：流式下载 APK 到 <cache>/filehub_tmp/<版本化 APK 文件名>（FileProvider 覆盖路径），
 /// 进度事件 update-progress {downloaded,total}；仅接受本仓 Release 资产地址
 #[tauri::command]
 async fn update_download_apk(
@@ -1366,25 +1415,21 @@ async fn update_download_apk(
     url: String,
     proxy: Option<String>,
 ) -> Result<String, String> {
-    if !url.starts_with("https://github.com/rem-sy/passbook/releases/")
-        && !url.starts_with("https://api.github.com/repos/rem-sy/passbook/releases/assets/")
-    {
-        return Err("仅允许下载本仓库 Release 资产".into());
-    }
+    let name = versioned_apk_asset(&url).ok_or("仅允许下载本仓库与发布标签匹配的 APK")?;
     let dir = app
         .path()
         .cache_dir()
         .map_err(|e| e.to_string())?
         .join("filehub_tmp");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let dest = dir.join("passbook-update.apk");
+    let dest = dir.join(name);
 
     async fn dl(
         app: &AppHandle,
         url: &str,
         dest: &std::path::Path,
         proxy: Option<String>,
-    ) -> Result<u64, String> {
+    ) -> Result<(), String> {
         use std::io::Write;
         let mut b = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(600))
@@ -1402,7 +1447,8 @@ async fn update_download_apk(
             return Err(format!("下载失败（HTTP {status}）"));
         }
         let total = resp.content_length();
-        let mut file = fs::File::create(dest).map_err(|e| e.to_string())?;
+        let mut file = tempfile::NamedTempFile::new_in(dest.parent().ok_or("下载目录无效")?)
+            .map_err(|e| e.to_string())?;
         let mut stream = resp.bytes_stream();
         let mut done: u64 = 0;
         while let Some(chunk) = stream.next().await {
@@ -1411,16 +1457,15 @@ async fn update_download_apk(
             done += bytes.len() as u64;
             let _ = app.emit("update-progress", serde_json::json!({ "downloaded": done, "total": total }));
         }
-        Ok(done)
+        if done == 0 || total.is_some_and(|size| size != done) {
+            return Err("APK 下载不完整".into());
+        }
+        file.persist(dest).map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     match dl(&app, &url, &dest, proxy.clone()).await {
-        Ok(n) => {
-            if n == 0 {
-                return Err("下载内容为空".into());
-            }
-            Ok(dest.to_string_lossy().to_string())
-        }
+        Ok(()) => Ok(dest.to_string_lossy().to_string()),
         Err(e) => {
             let networkish = e.contains("timed out") || e.contains("request") || e.contains("dns") || e.contains("connect");
             if !networkish || proxy.as_deref().map(str::trim).filter(|s| !s.is_empty()).is_some() {

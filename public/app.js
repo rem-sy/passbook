@@ -918,7 +918,8 @@ const LocalStore = {
       if (!dest) return null; // 对话框取消——不再返回 {tauriPath:null} 假对象（曾致 createObjectURL 报错）
       return { tauriPath: dest };
     }
-    const bytes = this.db.export();
+    const bytes = await this._readRaw();
+    if (!bytes?.byteLength) throw new Error('无法读取当前数据库文件');
     return new Blob([bytes], { type: 'application/octet-stream' });
   },
   async exportJsonToFile() {
@@ -1045,9 +1046,9 @@ async function initStore() {
       if (!DbCrypto.hasWebCrypto()) throw new Error('数据库已加密，当前环境缺少 WebCrypto（请通过应用或 HTTPS 打开）');
       let err = '';
       let usedUserInput = false;
+      let material = LocalStore.getStoredKey();
       // eslint-disable-next-line no-constant-condition
       while (true) {
-        let material = LocalStore.getStoredKey();
         if (!material) {
           material = await promptKeyInput(err, '数据库已加密。请输入密钥文本（新版备份）或旧版设置的主密码解锁，解锁后本应用会自动换用新密钥。');
           if (!material) throw new Error('需要密钥才能解锁加密数据库');
@@ -1059,7 +1060,11 @@ async function initStore() {
           break;
         } catch (e) {
           LocalStore._key = null; LocalStore._encKey = null; LocalStore._encSalt = null; LocalStore._encrypted = false;
-          if (/解密失败/.test(e.message)) { err = '密钥或密码错误，请重试'; continue; }
+          if (/解密失败/.test(e.message)) {
+            material = null;
+            err = '密钥或密码错误，请重试';
+            continue;
+          }
           throw e;
         }
       }
@@ -2861,7 +2866,7 @@ function openImportModal() {
       <button class="btn" id="btn-import-cancel">关闭</button>
       <button class="btn primary" id="btn-import-go">开始导入</button>
     </div>
-  `, true, { page: true, draft: true, hasDraft: () => !!(importFileCache?.parsed?.length || browserImportCache?.result?.rows?.length) });
+  `, true, { page: true, draft: true, hasDraft: () => !!($('#import-paste')?.value.trim() || importFileCache?.parsed?.length || browserImportCache?.result?.rows?.length) });
 
   // tabs
   $$('.import-tabs .btn').forEach((b) => b.addEventListener('click', () => {
@@ -2874,6 +2879,9 @@ function openImportModal() {
     $('#tab-browser').classList.toggle('hidden', tab !== 'browser'); // v4.1.0：浏览器导入 tab
     $('#tab-zip').classList.toggle('hidden', tab !== 'zip'); // v4.6.1：文件仓 zip 导入 tab
     $('#import-mode-wrap').classList.toggle('hidden', tab === 'browser'); // 浏览器导入固定合并模式（去重策略独立单选）
+    if (tab === 'paste') previewPaste($('#import-paste').value);
+    else if (tab === 'file' && importFileCache?.parsed) showImportPreview(importFileCache.parsed);
+    else $('#import-preview-wrap').classList.add('hidden');
   }));
 
   // 文件选择 / 拖放
@@ -2978,11 +2986,19 @@ function openImportModal() {
         const SQL = await getSqlModule();
         const tdb = new SQL.Database(bytes);
         const rows = [];
-        // v4.6.3：补全 totp_secret/history/fav——此前只取 6 字段，跨设备导入后 TOTP 与收藏全丢
-        const stmt = tdb.prepare('SELECT owner, account, password, url, category, note, totp_secret, history, fav FROM entries');
-        while (stmt.step()) rows.push(stmt.getAsObject());
-        stmt.free();
-        tdb.close();
+        try {
+          // 旧版备份可能没有 totp_secret、history 或 fav，导入时会填入默认值。
+          const columns = new Set(tdb.exec('PRAGMA table_info(entries)')[0]?.values.map((row) => row[1]));
+          const optional = ['totp_secret', 'history', 'fav'].filter((name) => columns.has(name));
+          const stmt = tdb.prepare(`SELECT ${['owner', 'account', 'password', 'url', 'category', 'note', ...optional].join(', ')} FROM entries`);
+          try {
+            while (stmt.step()) rows.push(stmt.getAsObject());
+          } finally {
+            stmt.free();
+          }
+        } finally {
+          tdb.close();
+        }
         importFileCache.parsed = rows;
         showImportPreview(rows);
       } catch (e) {
@@ -3027,8 +3043,16 @@ function openImportModal() {
   }
 
   const pasteField = $('#import-paste');
+  function previewPaste(text) {
+    if (!text.trim()) {
+      $('#import-preview-wrap').classList.add('hidden');
+      return;
+    }
+    const { rows, skipped } = PassImportText.parseImportReport(text);
+    showImportPreview(rows, skipped);
+  }
   pasteField.addEventListener('input', debounce(() => {
-    if (pasteField.isConnected) parseAndPreview(pasteField.value);
+    if (pasteField.isConnected && !$('#tab-paste').classList.contains('hidden')) previewPaste(pasteField.value);
   }, 300));
   $('#btn-import-cancel').addEventListener('click', requestModalClose);
   $('#btn-import-go').addEventListener('click', async () => {
@@ -3180,13 +3204,11 @@ function openExportModal() {
   });
   $('#btn-export-json').addEventListener('click', async () => {
     try {
-      const saved = await store.exportJsonToFile && await store.exportJsonToFile();
-      if (saved && saved.safSaved) {
-        toast('JSON 备份已保存');
-        return;
-      }
-      if (saved && saved.tauriPath) {
-        toast('JSON 备份已导出：' + saved.tauriPath);
+      if (IS_TAURI) {
+        const saved = await store.exportJsonToFile();
+        if (saved?.safSaved) toast('JSON 备份已保存');
+        else if (saved?.tauriPath) toast('JSON 备份已导出：' + saved.tauriPath);
+        else toast('已取消导出');
         return;
       }
       const data = await store.exportJson();
@@ -4270,6 +4292,9 @@ const BackupAdapter = {
     if (!IS_TAURI) return null;
     return await tauriInvoke('get_backups_dir');
   },
+  async filePath(name) {
+    return (await this.dir()) + (IS_ANDROID ? '/' : '\\') + name;
+  },
   /** 列出全部快照 [{name, size, mtime}] 按时间降序 */
   async list() {
     if (IS_TAURI) {
@@ -4292,8 +4317,7 @@ const BackupAdapter = {
   /** 写入快照（bytes 为当前库原始持久化字节） */
   async write(name, bytes) {
     if (IS_TAURI) {
-      const dir = await this.dir();
-      await tauriWriteDb(dir + '\\' + name, bytes); // v4.1.1：base64 IPC
+      await tauriWriteDb(await this.filePath(name), bytes); // v4.1.1：base64 IPC
       return;
     }
     await idbSet(PassBackup.idbKey(name), bytes);
@@ -4301,16 +4325,14 @@ const BackupAdapter = {
   /** 读取快照字节 */
   async read(name) {
     if (IS_TAURI) {
-      const dir = await this.dir();
-      const b = await tauriReadDb(dir + '\\' + name); // v4.1.1：base64 IPC
+      const b = await tauriReadDb(await this.filePath(name)); // v4.1.1：base64 IPC
       return b && b.length ? b : null;
     }
     return await idbGet(PassBackup.idbKey(name));
   },
   async remove(name) {
     if (IS_TAURI) {
-      const dir = await this.dir();
-      await tauriInvoke('delete_file', { path: dir + '\\' + name });
+      await tauriInvoke('delete_file', { path: await this.filePath(name) });
       return;
     }
     await idbDel(PassBackup.idbKey(name));
